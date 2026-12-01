@@ -92,6 +92,41 @@ class PaymentControllerIntegrationTest {
     }
 
     @Test
+    void idempotentRetryRequiresOriginalOrderAccessToken() throws Exception {
+        UUID orderId = UUID.randomUUID(); stubOrder(orderId, "AWAITING_PAYMENT");
+        createPayment(request(orderId, "token-key"));
+        CreatePaymentRequest wrongToken = new CreatePaymentRequest(orderId, "wrong-token", "token-key");
+        mvc.perform(post("/api/v1/payments").contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(wrongToken)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void gatewayFailureReturnsBadGateway() throws Exception {
+        UUID orderId = UUID.randomUUID(); stubOrder(orderId, "AWAITING_PAYMENT");
+        doThrow(new RuntimeException("provider unavailable")).when(gateway)
+                .createCheckout(any(), any(), anyString(), anyString());
+        mvc.perform(post("/api/v1/payments").contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(request(orderId, "gateway-error"))))
+                .andExpect(status().isBadGateway());
+    }
+
+    @Test
+    void failedPaymentWebhookUpdatesOrderAndRepeatedStatusIsIdempotent() throws Exception {
+        UUID orderId = UUID.randomUUID(); stubOrder(orderId, "AWAITING_PAYMENT");
+        CreatePaymentResponse created = createPayment(request(orderId, "failed-key"));
+        String raw = webhook(created.payment().gatewayPaymentId(), "evt-failed-1", "payment.failed");
+        mvc.perform(post("/api/v1/payments/webhooks/mock").header("X-Gateway-Signature", verifier.sign(raw))
+                .contentType(MediaType.APPLICATION_JSON).content(raw))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.processed").value(true));
+        String duplicateState = webhook(created.payment().gatewayPaymentId(), "evt-failed-2", "payment.failed");
+        mvc.perform(post("/api/v1/payments/webhooks/mock").header("X-Gateway-Signature", verifier.sign(duplicateState))
+                .contentType(MediaType.APPLICATION_JSON).content(duplicateState))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.processed").value(false));
+        verify(orderClient, times(1)).updatePayment(orderId.toString(), com.smartxerox.payment.enums.PaymentStatus.FAILED);
+    }
+
+    @Test
     void paymentCannotBeInitiatedForAlreadyPaidOrder() throws Exception {
         UUID orderId = UUID.randomUUID(); stubOrder(orderId, "PAID");
         mvc.perform(post("/api/v1/payments").contentType(MediaType.APPLICATION_JSON)
