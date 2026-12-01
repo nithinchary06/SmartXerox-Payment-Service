@@ -31,6 +31,12 @@ public class PaymentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(request));
     }
 
+    @GetMapping("/order/{orderId}")
+    public PaymentResponse getByOrder(@PathVariable UUID orderId,
+            @RequestHeader(name = "X-Order-Access-Token", required = false) String token) {
+        return service.getByOrder(orderId, token);
+    }
+
     @GetMapping("/{paymentId}")
     public PaymentResponse get(@PathVariable UUID paymentId,
             @RequestHeader(name = "X-Order-Access-Token", required = false) String token) {
