@@ -35,6 +35,8 @@ public class PaymentService {
         if (existing.isPresent()) {
             PaymentRecord record = existing.get();
             if (!record.getOrderId().equals(request.orderId())) throw new PaymentConflictException("Idempotency key is already used for another order");
+            if (!MessageDigest.isEqual(record.getAccessTokenHash().getBytes(StandardCharsets.UTF_8), hash(request.orderAccessToken()).getBytes(StandardCharsets.UTF_8)))
+                throw new PaymentAccessException("Order access token does not match the existing payment");
             return new CreatePaymentResponse(toResponse(record));
         }
         OrderPaymentInfo order = orders.getOrder(request.orderId().toString(), request.orderAccessToken());
