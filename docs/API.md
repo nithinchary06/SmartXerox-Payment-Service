@@ -18,6 +18,9 @@ Payment amount and currency are fetched from Order Service. The client cannot se
 ## Payment status
 `GET /{paymentId}` — requires `X-Order-Access-Token` matching the order token.
 
+## Internal payment lookup
+`GET /internal/order/{orderId}` — requires `X-Payment-Admin-Key`; service-to-service only.
+
 ## Refund
 `POST /{paymentId}/refund` — requires `X-Payment-Admin-Key`. Only VERIFIED payments can be refunded. The service marks refund pending and updates Order Service.
 
