@@ -43,6 +43,7 @@ public class PaymentController {
     @PostMapping("/webhooks/mock")
     public ResponseEntity<Map<String, Object>> webhook(@RequestBody String rawBody,
             @RequestHeader(name = "X-Gateway-Signature", required = false) String signature) throws IOException {
+        if (rawBody == null || rawBody.length() > 65536) return ResponseEntity.status(413).body(Map.of("accepted", false, "message", "Webhook payload too large"));
         if (!verifier.verify(rawBody, signature)) return ResponseEntity.status(401).body(Map.of("accepted", false, "message", "Invalid webhook signature"));
         GatewayWebhookPayload payload = mapper.readValue(rawBody, GatewayWebhookPayload.class);
         boolean processed = service.processWebhook(payload);
