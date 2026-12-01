@@ -76,6 +76,16 @@ public class PaymentService {
         return toResponse(record);
     }
 
+    @Transactional(readOnly = true)
+    public PaymentResponse getByOrder(UUID orderId, String orderAccessToken) {
+        PaymentRecord record = payments.findFirstByOrderIdOrderByCreatedAtDesc(orderId)
+                .orElseThrow(() -> new PaymentNotFoundException("Payment not found for order"));
+        if (orderAccessToken == null || orderAccessToken.isBlank() || !MessageDigest.isEqual(
+                record.getAccessTokenHash().getBytes(StandardCharsets.UTF_8), hash(orderAccessToken).getBytes(StandardCharsets.UTF_8)))
+            throw new PaymentAccessException("Valid order access token required");
+        return toResponse(record);
+    }
+
     public RefundResponse refund(UUID paymentId) {
         PaymentRecord record = find(paymentId);
         if (record.getStatus() != PaymentStatus.VERIFIED) throw new PaymentConflictException("Only verified payments can be refunded");
