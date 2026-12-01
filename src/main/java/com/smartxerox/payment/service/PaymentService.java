@@ -49,7 +49,9 @@ public class PaymentService {
         }
         if (order.quote().total().signum() <= 0) throw new PaymentInvalidException("Order total must be greater than zero");
         UUID paymentId = UUID.randomUUID();
-        GatewayCheckout checkout = gateway.createCheckout(paymentId, order.quote().total(), order.quote().currency(), request.idempotencyKey());
+        GatewayCheckout checkout;
+        try { checkout = gateway.createCheckout(paymentId, order.quote().total(), order.quote().currency(), request.idempotencyKey()); }
+        catch (RuntimeException e) { throw new PaymentExternalServiceException("Payment gateway could not create checkout", e); }
         PaymentRecord record = new PaymentRecord();
         record.setId(paymentId);
         record.setOrderId(request.orderId());
@@ -77,7 +79,9 @@ public class PaymentService {
     public RefundResponse refund(UUID paymentId) {
         PaymentRecord record = find(paymentId);
         if (record.getStatus() != PaymentStatus.VERIFIED) throw new PaymentConflictException("Only verified payments can be refunded");
-        GatewayRefund refund = gateway.refund(record.getGatewayPaymentId(), record.getAmount(), record.getCurrency());
+        GatewayRefund refund;
+        try { refund = gateway.refund(record.getGatewayPaymentId(), record.getAmount(), record.getCurrency()); }
+        catch (RuntimeException e) { throw new PaymentExternalServiceException("Payment gateway refund failed", e); }
         record.setGatewayRefundId(refund.gatewayRefundId());
         record.setStatus(PaymentStatus.REFUND_PENDING);
         payments.save(record);
@@ -86,6 +90,9 @@ public class PaymentService {
     }
 
     public boolean processWebhook(GatewayWebhookPayload payload) {
+        if (payload == null || payload.eventId() == null || payload.eventId().isBlank() || payload.eventId().length() > 100
+                || payload.paymentId() == null || payload.paymentId().isBlank() || payload.paymentId().length() > 100
+                || payload.eventType() == null || payload.eventType().isBlank()) throw new PaymentInvalidException("Invalid webhook payload");
         if (events.existsById(payload.eventId())) return false;
         PaymentRecord record = payments.findByGatewayPaymentId(payload.paymentId())
                 .orElseThrow(() -> new PaymentNotFoundException("Payment not found"));
@@ -95,12 +102,16 @@ public class PaymentService {
             case "refund.succeeded" -> PaymentStatus.REFUNDED;
             default -> throw new PaymentInvalidException("Unsupported webhook event type");
         };
+        boolean duplicateState = record.getStatus() == next;
         boolean valid = (record.getStatus() == PaymentStatus.PENDING && (next == PaymentStatus.VERIFIED || next == PaymentStatus.FAILED))
-                || (record.getStatus() == PaymentStatus.REFUND_PENDING && next == PaymentStatus.REFUNDED);
+                || (record.getStatus() == PaymentStatus.FAILED && next == PaymentStatus.VERIFIED)
+                || (record.getStatus() == PaymentStatus.REFUND_PENDING && next == PaymentStatus.REFUNDED)
+                || duplicateState;
         if (!valid) throw new PaymentConflictException("Webhook event conflicts with payment state");
         WebhookEvent event = new WebhookEvent();
         event.setEventId(payload.eventId()); event.setGatewayPaymentId(payload.paymentId()); event.setEventType(payload.eventType());
         events.save(event);
+        if (duplicateState) return false;
         record.setStatus(next);
         payments.save(record);
         orders.updatePayment(record.getOrderId().toString(), next);
