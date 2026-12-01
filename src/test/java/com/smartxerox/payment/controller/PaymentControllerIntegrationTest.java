@@ -81,6 +81,15 @@ class PaymentControllerIntegrationTest {
     }
 
     @Test
+    void internalPaymentLookupRequiresAdminKey() throws Exception {
+        UUID orderId = UUID.randomUUID(); stubOrder(orderId, "AWAITING_PAYMENT");
+        CreatePaymentResponse created = createPayment(request(orderId, "internal-lookup"));
+        mvc.perform(get("/api/v1/payments/internal/order/" + orderId)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/payments/internal/order/" + orderId).header("X-Payment-Admin-Key", ADMIN_KEY))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paymentId").value(created.payment().paymentId().toString()));
+    }
+
+    @Test
     void paymentTrackingRequiresMatchingOrderToken() throws Exception {
         UUID orderId = UUID.randomUUID(); stubOrder(orderId, "AWAITING_PAYMENT");
         CreatePaymentResponse created = createPayment(request(orderId, "track-key"));
