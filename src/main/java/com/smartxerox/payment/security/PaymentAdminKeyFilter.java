@@ -14,7 +14,9 @@ public class PaymentAdminKeyFilter extends OncePerRequestFilter {
     private final String configuredKey;
     public PaymentAdminKeyFilter(String configuredKey) { this.configuredKey = configuredKey == null ? "" : configuredKey; }
     @Override protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !("POST".equals(request.getMethod()) && request.getRequestURI().matches("/api/v1/payments/[^/]+/refund"));
+        boolean refund = "POST".equals(request.getMethod()) && request.getRequestURI().matches("/api/v1/payments/[^/]+/refund");
+        boolean internalLookup = "GET".equals(request.getMethod()) && request.getRequestURI().matches("/api/v1/payments/internal/order/[^/]+");
+        return !(refund || internalLookup);
     }
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                               FilterChain chain) throws ServletException, IOException {
