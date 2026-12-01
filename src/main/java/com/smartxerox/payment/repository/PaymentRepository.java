@@ -8,4 +8,5 @@ import java.util.UUID;
 public interface PaymentRepository extends JpaRepository<PaymentRecord, UUID> {
     Optional<PaymentRecord> findByIdempotencyKey(String idempotencyKey);
     Optional<PaymentRecord> findByGatewayPaymentId(String gatewayPaymentId);
+    Optional<PaymentRecord> findFirstByOrderIdOrderByCreatedAtDesc(java.util.UUID orderId);
 }
