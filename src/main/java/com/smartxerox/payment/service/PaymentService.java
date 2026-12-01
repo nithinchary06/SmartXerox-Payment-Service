@@ -86,6 +86,12 @@ public class PaymentService {
         return toResponse(record);
     }
 
+    @Transactional(readOnly = true)
+    public PaymentResponse getByOrderInternal(UUID orderId) {
+        return payments.findFirstByOrderIdOrderByCreatedAtDesc(orderId).map(this::toResponse)
+                .orElseThrow(() -> new PaymentNotFoundException("Payment not found for order"));
+    }
+
     public RefundResponse refund(UUID paymentId) {
         PaymentRecord record = find(paymentId);
         if (record.getStatus() != PaymentStatus.VERIFIED) throw new PaymentConflictException("Only verified payments can be refunded");
